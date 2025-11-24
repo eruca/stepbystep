@@ -15,6 +15,7 @@ from matplotlib.figure import Figure
 plt.style.use("fivethirtyeight")
 plt.rcParams['font.sans-serif'] = ['Arial Unicode MS']
 
+
 class StepByStep(object):
     def __init__(self, model: nn.Module, loss_fn: nn.Module, optimizer: optim.Optimizer) -> None:
         self.model = model
@@ -33,9 +34,9 @@ class StepByStep(object):
         self.val_loader: Optional[DataLoader] = None
         self.writer: Optional[SummaryWriter] = None
 
-        self.losses = []
-        self.val_losses = []
-        self.total_epochs = 0
+        self.losses: list[float] = []
+        self.val_losses: list[float] = []
+        self.total_epochs: int = 0
 
     def to(self, device: Union[str, torch.device]) -> None:
         self.device = device
@@ -108,6 +109,12 @@ class StepByStep(object):
         np.random.seed(seed)
 
     def train(self, n_epoches: int, seed: int = 42) -> None:
+        # --- 1. 验证必须的依赖 ---
+        # 如果 train_loader 是 None，继续运行毫无意义，直接报错
+        if self.train_loader is None:
+            raise RuntimeError(
+                "Train loader is not set. Please call 'set_loader(train_loader, ...)' before training.")
+
         # 确保训练过程的可重复性
         self.set_seed(seed=seed)
 
@@ -118,13 +125,17 @@ class StepByStep(object):
             # 内循环
             # 使用小批量执行训练
             loss = self._mini_batch(validation=False)
+            if loss is None:
+                continue
+
             self.losses.append(loss)
 
             # 评估 - 在评估期间不再需要梯度
             with torch.no_grad():
                 # 使用小批量执行评估
                 val_loss = self._mini_batch(validation=True)
-                self.val_losses.append(val_loss)
+                if val_loss is not None:
+                    self.val_losses.append(val_loss)
 
             # 如果设置了SummaryWriter
             if self.writer is not None:
@@ -143,8 +154,9 @@ class StepByStep(object):
             'epoch': self.total_epochs,
             'model_state_dict': self.model.state_dict(),
             'optimizer_state_dict': self.optimizer.state_dict(),
-            'loss': self.losses,
-            'val_loss': self.val_losses,
+            'losses': self.losses,
+            'val_losses': self.val_losses,
+            'total_epochs': self.total_epochs,
         }
 
         torch.save(checkpoint, filename)
